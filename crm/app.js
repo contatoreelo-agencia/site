@@ -127,13 +127,56 @@ function viewLogin(msg) {
     <div class="field"><label for="em">E-mail</label><input class="in" id="em" type="email" autocomplete="email" required placeholder="voce@reeloagencia.com"></div>
     <div class="field"><label for="pw">Senha</label><input class="in" id="pw" type="password" autocomplete="current-password" required placeholder="••••••••"></div>
     <p class="err" id="login-err">${esc(msg || '')}</p>
+    <button type="button" id="esqueci" style="align-self:flex-start;color:var(--aux);font-weight:500;text-decoration:underline">Esqueci minha senha</button>
     <button class="cta" type="submit">Entrar <i>↗</i></button></form></div></div>`;
+  $('#esqueci').onclick = () => viewEsqueci();
   $('#f-login').onsubmit = async e => {
     e.preventDefault();
     const btn = $('.cta'); btn.disabled = true;
     const { error } = await sb.auth.signInWithPassword({ email: $('#em').value.trim(), password: $('#pw').value });
     btn.disabled = false;
     if (error) $('#login-err').textContent = 'E-mail ou senha incorretos.';
+  };
+}
+
+/* ---------- esqueci / nova senha ---------- */
+function loginFrame(inner) {
+  app.innerHTML = `<div class="login"><div class="brand"><div class="logo" style="padding:0">Reelô <span class="selo">CRM</span></div>
+    <div><h2>Um olá para<br><em>novas ideias.</em></h2><p style="margin-top:20px;font-size:20px">Prospecção da Reelô, do primeiro contato ao fechamento.</p></div>
+    <small>Acesso restrito à equipe Reelô.</small></div><div class="form">${inner}</div></div>`;
+}
+function viewEsqueci() {
+  loginFrame(`<form id="f-esq"><h1>Esqueci a senha</h1><p class="sec">Digite o seu e-mail. Se ele estiver cadastrado, enviamos um link para criar uma nova senha.</p>
+    <div class="field"><label for="em2">E-mail</label><input class="in" id="em2" type="email" autocomplete="email" required placeholder="voce@reeloagencia.com"></div>
+    <p id="esq-msg" class="sec" role="status"></p>
+    <button class="cta" type="submit">Enviar link <i>↗</i></button>
+    <button type="button" id="voltar" style="align-self:flex-start;color:var(--aux);font-weight:500;text-decoration:underline">Voltar para o login</button></form>`);
+  $('#voltar').onclick = () => viewLogin();
+  $('#f-esq').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('.cta'); btn.disabled = true;
+    const { error } = await sb.auth.resetPasswordForEmail($('#em2').value.trim(), { redirectTo: location.origin + location.pathname });
+    btn.disabled = false;
+    $('#esq-msg').className = error ? 'err' : 'sec';
+    $('#esq-msg').textContent = error
+      ? (/rate|seconds|limit/i.test(error.message) ? 'Muitos pedidos seguidos. Espere alguns minutos e tente de novo.' : 'Não foi possível enviar agora. Fale com o Daniel.')
+      : 'Pronto. Se o e-mail estiver cadastrado, o link chega em alguns minutos (olhe também o spam).';
+  };
+}
+function viewNovaSenha() {
+  loginFrame(`<form id="f-nova"><h1>Nova senha</h1><p class="sec">Crie uma senha com pelo menos 8 caracteres.</p>
+    <div class="field"><label for="n1">Nova senha</label><input class="in" id="n1" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="field"><label for="n2">Repita a senha</label><input class="in" id="n2" type="password" autocomplete="new-password" minlength="8" required></div>
+    <p id="nova-msg" class="err" role="status"></p>
+    <button class="cta" type="submit">Salvar senha <i>↗</i></button></form>`);
+  $('#f-nova').onsubmit = async e => {
+    e.preventDefault();
+    if ($('#n1').value !== $('#n2').value) { $('#nova-msg').textContent = 'As senhas não são iguais.'; return; }
+    const btn = $('.cta'); btn.disabled = true;
+    const { error } = await sb.auth.updateUser({ password: $('#n1').value });
+    btn.disabled = false;
+    if (error) { $('#nova-msg').textContent = /different|same/i.test(error.message) ? 'Use uma senha diferente da anterior.' : 'Não foi possível salvar: ' + error.message; return; }
+    S.recovery = false; toast('Senha alterada'); location.hash = '#/quadro'; render();
   };
 }
 
@@ -437,6 +480,7 @@ const app = $('#app');
 async function render() {
   if (!sb) return;
   if (!session) { viewLogin(); return; }
+  if (S.recovery) { viewNovaSenha(); return; }
   if (!loaded) {
     app.innerHTML = '<div class="loading">Carregando…</div>';
     try { await loadAll(); } catch (e) { app.innerHTML = `<div class="loading">Erro ao carregar: ${esc(e.message)}</div>`; return; }
@@ -481,6 +525,7 @@ function init() {
   sb.auth.onAuthStateChange((ev, s) => {
     const mudou = (s && s.user && s.user.id) !== (session && session.user && session.user.id);
     session = s;
+    if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; render(); return; }
     if (mudou) { loaded = false; me = null; leads = []; atividades = null; S.imp = null; render(); }
   });
   sb.auth.getSession().then(({ data }) => { if (!session) { session = data.session; render(); } });
