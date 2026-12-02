@@ -73,7 +73,7 @@ async function loadAll() {
   if (!me) return;
   const { data: t } = await sb.from('profiles').select('*').order('nome');
   team = t || [me];
-  leads = await fetchAll('leads', q => q.order('created_at', { ascending: false }));
+  leads = await fetchAll('leads', q => q.order('ordem', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true }));
   atividades = null;
   loaded = true;
 }
@@ -188,7 +188,7 @@ function filtrarBoard() {
 function cardLead(l) {
   const canal = l.etapa === 'Novo' ? 'Novo' : (l.ultimo_contato ? rel(l.ultimo_contato) : l.etapa);
   return `<a class="lead" href="#/lead/${l.id}" draggable="true" data-id="${l.id}">
-    <b>${esc(l.nome)}</b><span class="loc">${esc(l.cidade)}${l.uf ? ' · ' + esc(l.uf) : ''}</span>
+    <b>${l.ordem ? '<span class="muted">#' + l.ordem + '</span> ' : ''}${esc(l.nome)}</b><span class="loc">${esc(l.cidade)}${l.uf ? ' · ' + esc(l.uf) : ''}</span>
     <span class="rate">${STAR}<b>${fmtNota(l.nota)}</b><span class="muted">${l.avaliacoes != null ? '(' + l.avaliacoes + ' avaliações)' : ''}</span></span>
     ${l.nicho ? `<span><span class="tag">${esc(l.nicho)}</span></span>` : ''}
     <hr><span class="ft"><span>${esc(canal)}</span><span class="av s" title="${esc(nomeDe(l.responsavel))}">${esc(ini(nomeDe(l.responsavel)))}</span></span></a>`;
@@ -203,7 +203,7 @@ function viewQuadro() {
     <select class="pill" data-f="cidade">${selOpts(uniq('cidade'), f.cidade, 'Cidade: todas')}</select>
     <button class="pill" data-act="perdidos">${f.perdidos ? 'Ocultar perdidos' : 'Mostrar perdidos'}</button></div></div>
     <div class="board">${cols.map(e => {
-      const arr = ls.filter(l => l.etapa === e).sort((a, b) => (b.nota || 0) - (a.nota || 0) || (b.avaliacoes || 0) - (a.avaliacoes || 0));
+      const arr = ls.filter(l => l.etapa === e).sort((a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9) || new Date(a.created_at) - new Date(b.created_at));
       const lim = f.more[e] || 40;
       return `<section class="col e-${e}" data-etapa="${e}"><div class="col-h"><span class="dot"></span>${e}<span class="cnt">${arr.length}</span></div>
         ${arr.slice(0, lim).map(cardLead).join('') || '<div class="empty">Nenhum lead</div>'}
@@ -318,9 +318,9 @@ function viewLeads() {
     <select class="pill" data-l="nicho">${selOpts(uniq('nicho'), f.nicho, 'Nicho: todos')}</select>
     <select class="pill" data-l="nota"><option value="">Nota: todas</option>${['4','4.5','4.8'].map(n => `<option value="${n}" ${f.nota === n ? 'selected' : ''}>Nota: ${n.replace('.', ',')}+</option>`).join('')}</select>
     <button class="pill" data-act="sosite" style="${f.sosite ? 'background:var(--text);color:var(--bg-page)' : ''}">Só sem site</button></div>
-    <div class="tbl"><div class="wrap"><table><thead><tr><th>Nome</th><th>Cidade</th><th>Nicho</th><th>Nota</th><th>Telefone</th><th>Etapa</th><th>Responsável</th><th>Último contato</th></tr></thead><tbody>
-    ${pg.map(l => `<tr class="go" data-go="${l.id}"><td>${esc(l.nome)}</td><td>${esc(l.cidade)}${l.uf ? ' · ' + esc(l.uf) : ''}</td><td>${esc(l.nicho)}</td><td>★ ${fmtNota(l.nota)}</td><td>${esc(l.telefone || '—')}</td><td>${chip(l.etapa)}</td>
-      <td><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="av s">${esc(ini(nomeDe(l.responsavel)))}</span>${esc(nomeDe(l.responsavel) || '—')}</span></td><td>${rel(l.ultimo_contato)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Nenhum lead com esses filtros.</td></tr>'}
+    <div class="tbl"><div class="wrap"><table><thead><tr><th>#</th><th>Nome</th><th>Cidade</th><th>Nicho</th><th>Nota</th><th>Telefone</th><th>Etapa</th><th>Responsável</th><th>Último contato</th></tr></thead><tbody>
+    ${pg.map(l => `<tr class="go" data-go="${l.id}"><td class="muted">${l.ordem || ''}</td><td>${esc(l.nome)}</td><td>${esc(l.cidade)}${l.uf ? ' · ' + esc(l.uf) : ''}</td><td>${esc(l.nicho)}</td><td>★ ${fmtNota(l.nota)}</td><td>${esc(l.telefone || '—')}</td><td>${chip(l.etapa)}</td>
+      <td><span class="row" style="gap:8px;flex-wrap:nowrap"><span class="av s">${esc(ini(nomeDe(l.responsavel)))}</span>${esc(nomeDe(l.responsavel) || '—')}</span></td><td>${rel(l.ultimo_contato)}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">Nenhum lead com esses filtros.</td></tr>'}
     </tbody></table></div><div class="pag"><span>${ls.length ? (f.page - 1) * PAGE + 1 : 0} a ${Math.min(f.page * PAGE, ls.length)} de ${ls.length}</span><span class="row" style="gap:6px">${nums.map(n => n === '…' ? '<span>…</span>' : `<button class="${n === f.page ? 'on' : ''}" data-p="${n}">${n}</button>`).join('')}</span></div></div>`;
   app.innerHTML = shell('leads', html);
   $('#q').oninput = e => { f.q = e.target.value; f.page = 1; const pos = e.target.selectionStart; viewLeads(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); };
@@ -463,6 +463,8 @@ function viewImportar() {
 async function executarImport() {
   const I = S.imp, opts = { resp: I.resp, etapa: I.etapa, nicho: I.nicho.trim(), adivinhar: I.adivinhar, origem: 'Importação · ' + I.file };
   const { novos } = construir(I.rows, I.map, opts);
+  const base = leads.reduce((m, l) => Math.max(m, l.ordem || 0), 0);
+  novos.forEach((n, i) => { n.ordem = base + i + 1; });
   let ok = 0;
   for (let i = 0; i < novos.length; i += 200) {
     const { error } = await sb.from('leads').upsert(novos.slice(i, i + 200), { onConflict: 'chave', ignoreDuplicates: true });
